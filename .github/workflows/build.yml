@@ -19,8 +19,12 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK (API 35)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager | head -n 1)
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -50,7 +54,7 @@ jobs:
             cp google-services.json app/google-services.json
             echo "Firebase google-services.json detectado e integrado."
           else
-            echo "Compilando sin google-services.json (modo local listo; sube google-services.json para activar nube)."
+            echo "Compilando sin google-services.json (modo local)."
           fi
 
       - name: Build Debug APK
