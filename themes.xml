@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MSNMessenger" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#0D6EC4</item>
+        <item name="android:navigationBarColor">#F2F8FD</item>
+    </style>
+</resources>

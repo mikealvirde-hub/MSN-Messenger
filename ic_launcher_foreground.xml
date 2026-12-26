@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Ground 3D Soft Drop Shadow -->
+    <path
+        android:pathData="M28,79 C28,75 43,72 56,72 C69,72 82,75 82,79 C82,83 69,86 55,86 C41,86 28,83 28,79 Z"
+        android:fillColor="#44042454" />
+
+    <!-- Back Buddy (3D Glossy Sky-Cyan Figure, slightly offset right) -->
+    <!-- Back Buddy Body -->
+    <path android:pathData="M48,73 C48,58 56,50 66,50 C76,50 82,58 82,71 C82,75 78,77 65,77 C54,77 48,76 48,73 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="56"
+                android:startY="49"
+                android:endX="78"
+                android:endY="77">
+                <item android:offset="0.0" android:color="#B3F4FF" />
+                <item android:offset="0.45" android:color="#29C4F8" />
+                <item android:offset="1.0" android:color="#0668B8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Back Buddy Specular Highlight on Shoulder -->
+    <path
+        android:pathData="M56,55 C60,52 68,52 73,56 C68,55 61,55 56,55 Z"
+        android:fillColor="#88FFFFFF" />
+
+    <!-- Back Buddy Head (3D Sphere) -->
+    <path android:pathData="M65,28 A10.5,10.5 0 1,1 64.99,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="61"
+                android:centerY="34"
+                android:gradientRadius="14">
+                <item android:offset="0.0" android:color="#E3FCFF" />
+                <item android:offset="0.45" android:color="#39CEFF" />
+                <item android:offset="1.0" android:color="#066CC0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Back Buddy Head Gloss -->
+    <path
+        android:pathData="M59,34 C59,31 63,30 66,31 C64,32 61,34 59,34 Z"
+        android:fillColor="#B3FFFFFF" />
+
+    <!-- Front Buddy Shadow Cast onto Back Buddy -->
+    <path
+        android:pathData="M48,54 C54,54 58,62 58,75 L46,75 Z"
+        android:fillColor="#3806386B" />
+
+    <!-- Front Buddy (3D Glossy Emerald-Lime Figure, foreground left) -->
+    <!-- Front Buddy Body -->
+    <path android:pathData="M25,75 C25,58 34,49 45,49 C56,49 64,58 64,74 C64,78 58,80 44.5,80 C31,80 25,78 25,75 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="48"
+                android:endX="58"
+                android:endY="80">
+                <item android:offset="0.0" android:color="#D9FF9E" />
+                <item android:offset="0.42" android:color="#62DF42" />
+                <item android:offset="1.0" android:color="#148625" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Front Buddy Body Glass Reflection -->
+    <path
+        android:pathData="M31,59 C34,53 42,51 50,53 C44,54 36,57 31,59 Z"
+        android:fillColor="#99FFFFFF" />
+
+    <!-- Front Buddy Head (3D Glossy Orb) -->
+    <path android:pathData="M45,25 A12,12 0 1,1 44.99,25 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="40"
+                android:centerY="32"
+                android:gradientRadius="16">
+                <item android:offset="0.0" android:color="#F1FFCF" />
+                <item android:offset="0.42" android:color="#74EA4B" />
+                <item android:offset="1.0" android:color="#168D27" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Front Buddy Head Specular Dot -->
+    <path
+        android:pathData="M37,33 C37,29.5 41.5,28 45.5,29.5 C42.5,31 39.5,33 37,33 Z"
+        android:fillColor="#CCFFFFFF" />
+
+    <!-- Subtle Floating 3D Status Sparkle Bubble (Original Accent) -->
+    <path android:pathData="M74,23 A5,5 0 1,1 73.99,23 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="72"
+                android:centerY="26"
+                android:gradientRadius="6">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="0.6" android:color="#A6F67F" />
+                <item android:offset="1.0" android:color="#39C73A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

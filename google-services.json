@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "398997975017",
+    "firebase_url": "https://msn-messenger-75a78-default-rtdb.firebaseio.com",
+    "project_id": "msn-messenger-75a78",
+    "storage_bucket": "msn-messenger-75a78.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:398997975017:android:8ba127606cf10ab774a578",
+        "android_client_info": {
+          "package_name": "com.msnmessenger.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD7YM9A-ItApl5a1yi955uFctMP0wCDkvg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
