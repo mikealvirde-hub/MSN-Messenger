@@ -92,6 +92,7 @@ fun ChatScreen(
     onSendText: (String, Long) -> Unit,
     onSendNudge: () -> Unit,
     onSendWink: (WinkItem) -> Unit,
+    onReplayWinkSound: (WinkItem) -> Unit = {},
     onSendImage: (Uri) -> Unit,
     onSendVideo: (Uri) -> Unit
 ) {
@@ -217,7 +218,10 @@ fun ChatScreen(
                     MessageBubble(
                         message = msg,
                         isMine = isMine,
-                        onReplayWink = { wink -> activeWinkOverlay = wink },
+                        onReplayWink = { wink ->
+                            activeWinkOverlay = wink
+                            onReplayWinkSound(wink)
+                        },
                         onOpenImage = { path -> fullscreenImagePath = path },
                         onOpenVideo = { path -> fullscreenVideoPath = path }
                     )

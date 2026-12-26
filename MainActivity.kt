@@ -122,7 +122,7 @@ private fun MsnRootApp(
                     if (incoming.senderId != user.uid) {
                         when (incoming.type) {
                             MessageType.NUDGE -> soundEngine.triggerNudge()
-                            MessageType.WINK -> soundEngine.playWinkChime()
+                            MessageType.WINK -> soundEngine.playWinkSound(incoming.winkId)
                             else -> soundEngine.playMessagePop()
                         }
                     }
@@ -238,6 +238,7 @@ private fun MsnRootApp(
                     firebaseSync.pushMessage(user.uid, chatPeer.uid, msg)
                     soundEngine.triggerNudge()
                 },
+                onReplayWinkSound = { wink -> soundEngine.playWinkSound(wink.id) },
                 onSendWink = { wink ->
                     val msg = ChatMessage(
                         id = UUID.randomUUID().toString(),
@@ -250,7 +251,7 @@ private fun MsnRootApp(
                     activeMessages = updated
                     localStore.saveMessages(chatPeer.uid, updated)
                     firebaseSync.pushMessage(user.uid, chatPeer.uid, msg)
-                    soundEngine.playWinkChime()
+                    soundEngine.playWinkSound(wink.id)
                 },
                 onSendImage = { uri ->
                     scope.launch {
