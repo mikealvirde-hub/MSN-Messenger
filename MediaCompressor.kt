@@ -20,10 +20,12 @@ data class ProcessedMediaResult(
 
 object MediaCompressor {
 
+    private const val BASE64_IMAGE_PREFIX = "b64img:"
+
     fun compressAvatar(context: Context, uri: Uri): String? {
         return try {
             val bitmap = decodeSampledBitmap(context, uri, 256) ?: return null
-            val bytes = encodeToWebP(bitmap, 72)
+            val bytes = encodeToWebP(bitmap, 70)
             bitmap.recycle()
             Base64.encodeToString(bytes, Base64.NO_WRAP)
         } catch (_: Exception) {
@@ -36,22 +38,34 @@ object MediaCompressor {
         uri: Uri,
         networkMode: NetworkMode
     ): ProcessedMediaResult? {
-        val profile = NetworkMonitor.profileFor(networkMode)
+        val maxDim = if (networkMode == NetworkMode.WIFI) 1080 else 720
+        val quality = if (networkMode == NetworkMode.WIFI) 72 else 52
         return try {
-            val bitmap = decodeSampledBitmap(context, uri, profile.maxImageDimension) ?: return null
-            val bytes = encodeToWebP(bitmap, profile.webpQuality)
+            val bitmap = decodeSampledBitmap(context, uri, maxDim) ?: return null
+            val bytes = encodeToWebP(bitmap, quality)
             bitmap.recycle()
 
-            val cacheFile = File(context.cacheDir, "img_${System.currentTimeMillis()}.webp")
-            cacheFile.writeBytes(bytes)
-
+            val encoded = BASE64_IMAGE_PREFIX + Base64.encodeToString(bytes, Base64.NO_WRAP)
             val sizeKb = max(1, (bytes.size / 1024.0).roundToInt())
             ProcessedMediaResult(
-                payload = cacheFile.absolutePath,
+                payload = encoded,
                 sizeKb = sizeKb
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun resolveImageModel(mediaData: String): Any? {
+        if (mediaData.isBlank()) return null
+        return if (mediaData.startsWith(BASE64_IMAGE_PREFIX)) {
+            try {
+                Base64.decode(mediaData.removePrefix(BASE64_IMAGE_PREFIX), Base64.DEFAULT)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            File(mediaData)
         }
     }
 

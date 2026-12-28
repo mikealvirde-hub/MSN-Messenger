@@ -14,7 +14,7 @@ import java.util.UUID
 class FirebaseSyncManager(private val context: Context) {
 
     companion object {
-        private const val DATABASE_URL = "https://msn-messenger-75a78-default-rtdb.firebaseio.com"
+        const val DATABASE_URL = "https://msn-messenger-75a78-default-rtdb.firebaseio.com"
     }
 
     private var activeChatRef: DatabaseReference? = null
@@ -50,7 +50,7 @@ class FirebaseSyncManager(private val context: Context) {
         avatarBase64: String,
         avatarEmoji: String,
         isRegistration: Boolean,
-        onResult: (uid: String?, error: String?) -> Unit
+        onResult: (user: MsnUser?, error: String?) -> Unit
     ) {
         val cleanUser = username.trim().lowercase().replace("@", "").replace(" ", "")
         if (!isCloudConfigured) {
@@ -70,11 +70,61 @@ class FirebaseSyncManager(private val context: Context) {
 
         task.addOnSuccessListener { res ->
             val uid = res.user?.uid
-            if (uid != null) {
-                syncUserProfile(uid, cleanUser, displayName, status, "", avatarBase64, avatarEmoji)
-                onResult(uid, null)
-            } else {
+            if (uid == null) {
                 onResult(null, "No se obtuvo el identificador de usuario")
+                return@addOnSuccessListener
+            }
+
+            if (isRegistration) {
+                val created = MsnUser(
+                    uid = uid,
+                    username = cleanUser,
+                    displayName = displayName,
+                    status = status,
+                    avatarBase64 = avatarBase64,
+                    avatarEmoji = avatarEmoji
+                )
+                syncUserProfile(uid, cleanUser, displayName, status, "", avatarBase64, avatarEmoji)
+                onResult(created, null)
+            } else {
+                // Restore existing user profile from Firebase so displayName & avatar aren't lost on re-login
+                rootRef().child("users").child(uid).get()
+                    .addOnSuccessListener { snap ->
+                        val restored = if (snap.exists()) {
+                            parseUserSnapshot(uid, cleanUser, displayName, snap).copy(status = status)
+                        } else {
+                            MsnUser(
+                                uid = uid,
+                                username = cleanUser,
+                                displayName = displayName,
+                                status = status,
+                                avatarBase64 = avatarBase64,
+                                avatarEmoji = avatarEmoji
+                            )
+                        }
+                        syncUserProfile(
+                            restored.uid,
+                            restored.username,
+                            restored.displayName,
+                            restored.status,
+                            restored.personalMessage,
+                            restored.avatarBase64,
+                            restored.avatarEmoji
+                        )
+                        onResult(restored, null)
+                    }
+                    .addOnFailureListener {
+                        val fallback = MsnUser(
+                            uid = uid,
+                            username = cleanUser,
+                            displayName = displayName,
+                            status = status,
+                            avatarBase64 = avatarBase64,
+                            avatarEmoji = avatarEmoji
+                        )
+                        syncUserProfile(uid, cleanUser, displayName, status, "", avatarBase64, avatarEmoji)
+                        onResult(fallback, null)
+                    }
             }
         }.addOnFailureListener { ex ->
             onResult(null, ex.localizedMessage ?: "No se pudo conectar con Firebase")
@@ -109,8 +159,6 @@ class FirebaseSyncManager(private val context: Context) {
             // Mantiene operación estable
         }
     }
-
-    // --- REAL FRIEND REQUESTS (ONLY @username) ---
 
     fun sendFriendRequest(
         myUser: MsnUser,
@@ -254,8 +302,6 @@ class FirebaseSyncManager(private val context: Context) {
         rootRef().child("friend_requests").child(myUid).child(fromUid).removeValue()
     }
 
-    // --- SYNCED CONTACT LIST (BOTH USERS LINKED AUTOMATICALLY) ---
-
     fun observeMyContactUids(myUid: String, onContactUidsChanged: (List<String>) -> Unit) {
         stopObservingMyContactUids()
         if (!isCloudConfigured || myUid.startsWith("local_")) return
@@ -310,8 +356,6 @@ class FirebaseSyncManager(private val context: Context) {
         contactListeners.clear()
     }
 
-    // --- GLOBAL ALERTS (NUDGES & REQUESTS EVEN WHEN CHAT IS CLOSED) ---
-
     fun pushGlobalAlert(targetUid: String, alert: GlobalAlert) {
         if (!isCloudConfigured || targetUid.startsWith("local_") || targetUid.startsWith("contact_")) return
         try {
@@ -321,6 +365,7 @@ class FirebaseSyncManager(private val context: Context) {
                 "fromDisplayName" to alert.fromDisplayName,
                 "type" to alert.type,
                 "winkId" to alert.winkId,
+                "previewText" to alert.previewText,
                 "timestamp" to alert.timestamp
             )
             rootRef().child("alerts").child(targetUid).child(alert.id).setValue(payload)
@@ -336,14 +381,16 @@ class FirebaseSyncManager(private val context: Context) {
         val ref = rootRef().child("alerts").child(myUid)
         val listener = object : ChildEventListener {
             override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                if (!MsnAppState.isAppInForeground) return
+
                 val id = snapshot.child("id").getValue(String::class.java) ?: snapshot.key ?: return
                 val fromUid = snapshot.child("fromUid").getValue(String::class.java) ?: ""
                 val fromDisplayName = snapshot.child("fromDisplayName").getValue(String::class.java) ?: "Contacto"
-                val type = snapshot.child("type").getValue(String::class.java) ?: "NUDGE"
+                val type = snapshot.child("type").getValue(String::class.java) ?: "MESSAGE"
                 val winkId = snapshot.child("winkId").getValue(String::class.java) ?: ""
+                val previewText = snapshot.child("previewText").getValue(String::class.java) ?: ""
                 val timestamp = snapshot.child("timestamp").getValue(Long::class.java) ?: System.currentTimeMillis()
 
-                // Remove immediately so it doesn't replay on restart
                 snapshot.ref.removeValue()
 
                 onAlertReceived(
@@ -353,6 +400,7 @@ class FirebaseSyncManager(private val context: Context) {
                         fromDisplayName = fromDisplayName,
                         type = type,
                         winkId = winkId,
+                        previewText = previewText,
                         timestamp = timestamp
                     )
                 )
@@ -377,8 +425,6 @@ class FirebaseSyncManager(private val context: Context) {
         alertsRef = null
         alertsListener = null
     }
-
-    // --- REAL-TIME CHAT ---
 
     fun startListeningChat(
         myUid: String,

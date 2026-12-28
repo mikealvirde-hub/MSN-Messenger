@@ -507,7 +507,7 @@ fun ChatScreen(
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = File(path),
+                    model = MediaCompressor.resolveImageModel(path),
                     contentDescription = "Foto ampliada",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -665,7 +665,7 @@ private fun MessageBubble(
                 }
                 MessageType.IMAGE -> {
                     AsyncImage(
-                        model = File(message.mediaData),
+                        model = MediaCompressor.resolveImageModel(message.mediaData),
                         contentDescription = "Foto enviada",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

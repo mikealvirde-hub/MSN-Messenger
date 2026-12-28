@@ -57,6 +57,7 @@ data class GlobalAlert(
     val fromDisplayName: String = "",
     val type: String = "NUDGE",
     val winkId: String = "",
+    val previewText: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
 

@@ -1,6 +1,10 @@
 package com.msnmessenger.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -17,8 +21,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -30,8 +36,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var soundEngine: SoundAndNudgeEngine
     private lateinit var firebaseSync: FirebaseSyncManager
 
+    private val pendingOpenChatUid = MutableStateFlow<String?>(null)
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        if (localStore.loadUser() != null) {
+            MsnBackgroundService.start(this)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Create system notification channels immediately so Android enables the Notifications toggle
+        NotificationHelper.ensureChannels(this)
+        requestNotificationPermissionIfNeeded()
 
         networkMonitor = NetworkMonitor(this)
         networkMonitor.start()
@@ -40,22 +60,65 @@ class MainActivity : ComponentActivity() {
         soundEngine = SoundAndNudgeEngine(this)
         firebaseSync = FirebaseSyncManager(this)
 
+        handleLaunchIntent(intent)
+
+        if (localStore.loadUser() != null) {
+            MsnBackgroundService.start(this)
+        }
+
         setContent {
             MsnTheme {
                 MsnRootApp(
                     networkMonitor = networkMonitor,
                     localStore = localStore,
                     soundEngine = soundEngine,
-                    firebaseSync = firebaseSync
+                    firebaseSync = firebaseSync,
+                    pendingOpenChatUidFlow = pendingOpenChatUid
                 )
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        MsnAppState.isAppInForeground = true
+    }
+
+    override fun onStop() {
+        MsnAppState.isAppInForeground = false
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        MsnAppState.isAppInForeground = false
         firebaseSync.stopAllListeners()
         networkMonitor.stop()
         super.onDestroy()
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        val uid = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_CHAT_UID)
+        if (!uid.isNullOrBlank()) {
+            pendingOpenChatUid.value = uid
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 }
 
@@ -64,11 +127,13 @@ private fun MsnRootApp(
     networkMonitor: NetworkMonitor,
     localStore: LocalStore,
     soundEngine: SoundAndNudgeEngine,
-    firebaseSync: FirebaseSyncManager
+    firebaseSync: FirebaseSyncManager,
+    pendingOpenChatUidFlow: MutableStateFlow<String?>
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val networkMode by networkMonitor.networkMode.collectAsState()
+    val pendingOpenChatUid by pendingOpenChatUidFlow.collectAsState()
 
     var currentUser by remember { mutableStateOf(localStore.loadUser()) }
     var draftAvatarBase64 by remember { mutableStateOf("") }
@@ -98,10 +163,24 @@ private fun MsnRootApp(
         }
     }
 
-    // Global real-time listeners active as soon as user is logged in
+    // Open specific chat directly when user taps a system notification
+    LaunchedEffect(pendingOpenChatUid, contacts) {
+        val targetUid = pendingOpenChatUid
+        if (!targetUid.isNullOrBlank() && user != null) {
+            val targetContact = contacts.firstOrNull { it.uid == targetUid }
+            if (targetContact != null) {
+                activeMessages = localStore.loadMessages(targetContact.uid)
+                activeChatContact = targetContact
+                pendingOpenChatUidFlow.value = null
+            }
+        }
+    }
+
+    // Global real-time listeners active while user is logged in (foreground)
     DisposableEffect(user?.uid) {
         if (user != null) {
-            // Re-sync online status on launch
+            MsnBackgroundService.start(context)
+
             firebaseSync.syncUserProfile(
                 user.uid,
                 user.username,
@@ -112,17 +191,14 @@ private fun MsnRootApp(
                 user.avatarEmoji
             )
 
-            // 1. Listen to incoming friend requests in real time
             firebaseSync.observeFriendRequests(user.uid) { reqs ->
                 friendRequests = reqs
             }
 
-            // 2. Listen to synced contact UIDs (both users linked automatically upon accept)
             firebaseSync.observeMyContactUids(user.uid) { uids ->
                 syncedContactUids = uids
             }
 
-            // 3. Listen to global alerts (Nudges & Friend Requests EVEN WHEN CHAT IS CLOSED)
             firebaseSync.observeGlobalAlerts(user.uid) { alert ->
                 when (alert.type) {
                     "NUDGE" -> {
@@ -141,6 +217,32 @@ private fun MsnRootApp(
                         soundEngine.playLoginChime()
                         loginBanner = "${alert.fromDisplayName} aceptó tu solicitud"
                     }
+                    "WINK" -> {
+                        if (activeChatContact?.uid != alert.fromUid) {
+                            soundEngine.playWinkSound(alert.winkId)
+                            val w = WinkCatalog.findById(alert.winkId)
+                            loginBanner = "${alert.fromDisplayName}: ${w?.emoji ?: "✨"} ${w?.title ?: "Guiño"}"
+                        }
+                    }
+                    "IMAGE" -> {
+                        if (activeChatContact?.uid != alert.fromUid) {
+                            soundEngine.playMessagePop()
+                            loginBanner = "${alert.fromDisplayName} te envió una foto 📷"
+                        }
+                    }
+                    "VIDEO" -> {
+                        if (activeChatContact?.uid != alert.fromUid) {
+                            soundEngine.playMessagePop()
+                            loginBanner = "${alert.fromDisplayName} te envió un video 🎥"
+                        }
+                    }
+                    else -> {
+                        if (activeChatContact?.uid != alert.fromUid) {
+                            soundEngine.playMessagePop()
+                            val snippet = alert.previewText.ifBlank { "Nuevo mensaje" }
+                            loginBanner = "${alert.fromDisplayName}: $snippet"
+                        }
+                    }
                 }
             }
         }
@@ -151,9 +253,7 @@ private fun MsnRootApp(
         }
     }
 
-    // Observe profile & online presence of every synced contact
     LaunchedEffect(syncedContactUids) {
-        // Keep only real contacts that exist in Firebase syncedContactUids
         val allowedSet = syncedContactUids.toSet()
         if (syncedContactUids.isNotEmpty()) {
             val cleaned = contacts.filter { allowedSet.contains(it.uid) }
@@ -184,7 +284,6 @@ private fun MsnRootApp(
         }
     }
 
-    // Real-time chat listener when a conversation is open
     DisposableEffect(user?.uid, chatPeer?.uid) {
         if (user != null && chatPeer != null) {
             val chatOpenedAt = System.currentTimeMillis()
@@ -270,18 +369,11 @@ private fun MsnRootApp(
                         avatarBase64 = draftAvatarBase64,
                         avatarEmoji = draftAvatarEmoji,
                         isRegistration = isRegister
-                    ) { uid, err ->
-                        if (uid != null) {
-                            val loggedUser = MsnUser(
-                                uid = uid,
-                                username = username,
-                                displayName = displayName,
-                                status = status,
-                                avatarBase64 = draftAvatarBase64,
-                                avatarEmoji = draftAvatarEmoji
-                            )
+                    ) { loggedUser, err ->
+                        if (loggedUser != null) {
                             currentUser = loggedUser
                             localStore.saveUser(loggedUser)
+                            MsnBackgroundService.start(context)
                             soundEngine.playLoginChime()
                             loginBanner = "${loggedUser.displayName} ha iniciado sesión"
                         } else {
@@ -302,8 +394,9 @@ private fun MsnRootApp(
                 incomingNudgeTrigger = incomingNudgeTrigger,
                 onBack = { activeChatContact = null },
                 onSendText = { text, colorHex ->
+                    val msgId = UUID.randomUUID().toString()
                     val msg = ChatMessage(
-                        id = UUID.randomUUID().toString(),
+                        id = msgId,
                         senderId = user.uid,
                         text = text,
                         type = MessageType.TEXT,
@@ -313,6 +406,16 @@ private fun MsnRootApp(
                     activeMessages = updated
                     localStore.saveMessages(chatPeer.uid, updated)
                     firebaseSync.pushMessage(user.uid, chatPeer.uid, msg)
+                    firebaseSync.pushGlobalAlert(
+                        targetUid = chatPeer.uid,
+                        alert = GlobalAlert(
+                            id = msgId,
+                            fromUid = user.uid,
+                            fromDisplayName = user.displayName,
+                            type = "MESSAGE",
+                            previewText = text.take(90)
+                        )
+                    )
                     soundEngine.playMessagePop()
                 },
                 onSendNudge = {
@@ -327,7 +430,6 @@ private fun MsnRootApp(
                     activeMessages = updated
                     localStore.saveMessages(chatPeer.uid, updated)
                     firebaseSync.pushMessage(user.uid, chatPeer.uid, msg)
-                    // Also fire Global Alert so receiver hears & feels it even if chat is closed!
                     firebaseSync.pushGlobalAlert(
                         targetUid = chatPeer.uid,
                         alert = GlobalAlert(
@@ -341,8 +443,9 @@ private fun MsnRootApp(
                 },
                 onReplayWinkSound = { wink -> soundEngine.playWinkSound(wink.id) },
                 onSendWink = { wink ->
+                    val msgId = UUID.randomUUID().toString()
                     val msg = ChatMessage(
-                        id = UUID.randomUUID().toString(),
+                        id = msgId,
                         senderId = user.uid,
                         text = wink.title,
                         type = MessageType.WINK,
@@ -352,6 +455,16 @@ private fun MsnRootApp(
                     activeMessages = updated
                     localStore.saveMessages(chatPeer.uid, updated)
                     firebaseSync.pushMessage(user.uid, chatPeer.uid, msg)
+                    firebaseSync.pushGlobalAlert(
+                        targetUid = chatPeer.uid,
+                        alert = GlobalAlert(
+                            id = msgId,
+                            fromUid = user.uid,
+                            fromDisplayName = user.displayName,
+                            type = "WINK",
+                            winkId = wink.id
+                        )
+                    )
                     soundEngine.playWinkSound(wink.id)
                 },
                 onSendImage = { uri ->
@@ -360,8 +473,9 @@ private fun MsnRootApp(
                             MediaCompressor.compressChatImage(context, uri, networkMode)
                         }
                         if (processed != null) {
+                            val msgId = UUID.randomUUID().toString()
                             val msg = ChatMessage(
-                                id = UUID.randomUUID().toString(),
+                                id = msgId,
                                 senderId = user.uid,
                                 type = MessageType.IMAGE,
                                 mediaData = processed.payload,
@@ -371,6 +485,15 @@ private fun MsnRootApp(
                             activeMessages = updated
                             localStore.saveMessages(chatPeer.uid, updated)
                             firebaseSync.pushMessage(user.uid, chatPeer.uid, msg)
+                            firebaseSync.pushGlobalAlert(
+                                targetUid = chatPeer.uid,
+                                alert = GlobalAlert(
+                                    id = msgId,
+                                    fromUid = user.uid,
+                                    fromDisplayName = user.displayName,
+                                    type = "IMAGE"
+                                )
+                            )
                             soundEngine.playMessagePop()
                         }
                     }
@@ -388,8 +511,9 @@ private fun MsnRootApp(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
+                            val msgId = UUID.randomUUID().toString()
                             val msg = ChatMessage(
-                                id = UUID.randomUUID().toString(),
+                                id = msgId,
                                 senderId = user.uid,
                                 type = MessageType.VIDEO,
                                 mediaData = processed.payload,
@@ -399,6 +523,15 @@ private fun MsnRootApp(
                             activeMessages = updated
                             localStore.saveMessages(chatPeer.uid, updated)
                             firebaseSync.pushMessage(user.uid, chatPeer.uid, msg)
+                            firebaseSync.pushGlobalAlert(
+                                targetUid = chatPeer.uid,
+                                alert = GlobalAlert(
+                                    id = msgId,
+                                    fromUid = user.uid,
+                                    fromDisplayName = user.displayName,
+                                    type = "VIDEO"
+                                )
+                            )
                             soundEngine.playMessagePop()
                         }
                     }
@@ -479,6 +612,7 @@ private fun MsnRootApp(
                     activeChatContact = selected
                 },
                 onSignOut = {
+                    MsnBackgroundService.stop(context)
                     firebaseSync.signOut(user.uid)
                     localStore.clearSession()
                     currentUser = null
