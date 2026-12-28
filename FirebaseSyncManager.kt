@@ -9,6 +9,7 @@ import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
+import java.util.UUID
 
 class FirebaseSyncManager(private val context: Context) {
 
@@ -18,6 +19,16 @@ class FirebaseSyncManager(private val context: Context) {
 
     private var activeChatRef: DatabaseReference? = null
     private var activeChatListener: ChildEventListener? = null
+
+    private var friendReqRef: DatabaseReference? = null
+    private var friendReqListener: ValueEventListener? = null
+
+    private var myContactsRef: DatabaseReference? = null
+    private var myContactsListener: ValueEventListener? = null
+
+    private var alertsRef: DatabaseReference? = null
+    private var alertsListener: ChildEventListener? = null
+
     private val contactListeners = mutableMapOf<String, Pair<DatabaseReference, ValueEventListener>>()
 
     val isCloudConfigured: Boolean
@@ -43,7 +54,7 @@ class FirebaseSyncManager(private val context: Context) {
     ) {
         val cleanUser = username.trim().lowercase().replace("@", "").replace(" ", "")
         if (!isCloudConfigured) {
-            onResult("local_$cleanUser", null)
+            onResult(null, "Firebase no está configurado en esta compilación")
             return
         }
 
@@ -58,9 +69,13 @@ class FirebaseSyncManager(private val context: Context) {
         }
 
         task.addOnSuccessListener { res ->
-            val uid = res.user?.uid ?: "local_$cleanUser"
-            syncUserProfile(uid, cleanUser, displayName, status, "", avatarBase64, avatarEmoji)
-            onResult(uid, null)
+            val uid = res.user?.uid
+            if (uid != null) {
+                syncUserProfile(uid, cleanUser, displayName, status, "", avatarBase64, avatarEmoji)
+                onResult(uid, null)
+            } else {
+                onResult(null, "No se obtuvo el identificador de usuario")
+            }
         }.addOnFailureListener { ex ->
             onResult(null, ex.localizedMessage ?: "No se pudo conectar con Firebase")
         }
@@ -91,57 +106,182 @@ class FirebaseSyncManager(private val context: Context) {
             db.child("usernames").child(username).setValue(uid)
             db.child("users").child(uid).child("status").onDisconnect().setValue(UserStatus.OFFLINE.name)
         } catch (_: Exception) {
-            // Mantiene operación local estable
+            // Mantiene operación estable
         }
     }
 
-    fun findUserByUsername(
-        username: String,
-        fallbackDisplayName: String,
-        onResult: (MsnUser?, String?) -> Unit
+    // --- REAL FRIEND REQUESTS (ONLY @username) ---
+
+    fun sendFriendRequest(
+        myUser: MsnUser,
+        targetUsername: String,
+        onResult: (success: Boolean, message: String) -> Unit
     ) {
-        val clean = username.trim().lowercase().replace("@", "").replace(" ", "")
+        val clean = targetUsername.trim().lowercase().replace("@", "").replace(" ", "")
+        if (clean.length < 3) {
+            onResult(false, "Escribe un @usuario válido")
+            return
+        }
+        if (clean == myUser.username.lowercase()) {
+            onResult(false, "No puedes enviarte solicitud a ti mismo")
+            return
+        }
         if (!isCloudConfigured) {
-            onResult(
-                MsnUser(
-                    uid = "contact_$clean",
-                    username = clean,
-                    displayName = fallbackDisplayName.ifBlank { clean },
-                    status = UserStatus.ONLINE
-                ),
-                null
-            )
+            onResult(false, "Sin conexión a Firebase")
             return
         }
 
         val db = rootRef()
         db.child("usernames").child(clean).get()
             .addOnSuccessListener { snap ->
-                val uid = snap.getValue(String::class.java)
-                if (uid.isNullOrBlank()) {
-                    onResult(null, "No existe el usuario @$clean en MSN Messenger")
-                } else {
-                    db.child("users").child(uid).get()
-                        .addOnSuccessListener { userSnap ->
-                            val user = parseUserSnapshot(uid, clean, fallbackDisplayName, userSnap)
-                            onResult(user, null)
-                        }
-                        .addOnFailureListener {
-                            onResult(
-                                MsnUser(
-                                    uid = uid,
-                                    username = clean,
-                                    displayName = fallbackDisplayName.ifBlank { clean },
-                                    status = UserStatus.ONLINE
-                                ),
-                                null
-                            )
-                        }
+                val targetUid = snap.getValue(String::class.java)
+                if (targetUid.isNullOrBlank()) {
+                    onResult(false, "El usuario @$clean no existe")
+                    return@addOnSuccessListener
                 }
+                if (targetUid == myUser.uid) {
+                    onResult(false, "No puedes agregarte a ti mismo")
+                    return@addOnSuccessListener
+                }
+
+                val reqPayload = mapOf(
+                    "fromUid" to myUser.uid,
+                    "fromUsername" to myUser.username,
+                    "fromDisplayName" to myUser.displayName,
+                    "fromAvatarEmoji" to myUser.avatarEmoji,
+                    "timestamp" to System.currentTimeMillis()
+                )
+                db.child("friend_requests").child(targetUid).child(myUser.uid)
+                    .setValue(reqPayload)
+                    .addOnSuccessListener {
+                        pushGlobalAlert(
+                            targetUid = targetUid,
+                            alert = GlobalAlert(
+                                id = UUID.randomUUID().toString(),
+                                fromUid = myUser.uid,
+                                fromDisplayName = myUser.displayName,
+                                type = "FRIEND_REQUEST"
+                            )
+                        )
+                        onResult(true, "Solicitud de amistad enviada a @$clean")
+                    }
+                    .addOnFailureListener { ex ->
+                        onResult(false, ex.localizedMessage ?: "No se pudo enviar la solicitud")
+                    }
             }
             .addOnFailureListener { ex ->
-                onResult(null, ex.localizedMessage ?: "Error al buscar usuario")
+                onResult(false, ex.localizedMessage ?: "Error al buscar @$clean")
             }
+    }
+
+    fun observeFriendRequests(myUid: String, onRequestsChanged: (List<FriendRequest>) -> Unit) {
+        stopObservingFriendRequests()
+        if (!isCloudConfigured || myUid.startsWith("local_")) return
+
+        val ref = rootRef().child("friend_requests").child(myUid)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val list = mutableListOf<FriendRequest>()
+                for (child in snapshot.children) {
+                    val fromUid = child.child("fromUid").getValue(String::class.java) ?: child.key ?: continue
+                    val fromUsername = child.child("fromUsername").getValue(String::class.java) ?: ""
+                    val fromDisplayName = child.child("fromDisplayName").getValue(String::class.java) ?: fromUsername
+                    val fromAvatarEmoji = child.child("fromAvatarEmoji").getValue(String::class.java) ?: "🐻"
+                    val timestamp = child.child("timestamp").getValue(Long::class.java) ?: 0L
+                    list.add(
+                        FriendRequest(
+                            fromUid = fromUid,
+                            fromUsername = fromUsername,
+                            fromDisplayName = fromDisplayName,
+                            fromAvatarEmoji = fromAvatarEmoji,
+                            timestamp = timestamp
+                        )
+                    )
+                }
+                onRequestsChanged(list.sortedByDescending { it.timestamp })
+            }
+
+            override fun onCancelled(error: DatabaseError) = Unit
+        }
+        ref.addValueEventListener(listener)
+        friendReqRef = ref
+        friendReqListener = listener
+    }
+
+    fun stopObservingFriendRequests() {
+        val ref = friendReqRef
+        val listener = friendReqListener
+        if (ref != null && listener != null) {
+            ref.removeEventListener(listener)
+        }
+        friendReqRef = null
+        friendReqListener = null
+    }
+
+    fun acceptFriendRequest(
+        myUser: MsnUser,
+        request: FriendRequest,
+        onComplete: (Boolean) -> Unit
+    ) {
+        if (!isCloudConfigured) {
+            onComplete(false)
+            return
+        }
+        val db = rootRef()
+        val now = System.currentTimeMillis()
+        db.child("user_contacts").child(myUser.uid).child(request.fromUid).setValue(now)
+        db.child("user_contacts").child(request.fromUid).child(myUser.uid).setValue(now)
+        db.child("friend_requests").child(myUser.uid).child(request.fromUid).removeValue()
+            .addOnSuccessListener {
+                pushGlobalAlert(
+                    targetUid = request.fromUid,
+                    alert = GlobalAlert(
+                        id = UUID.randomUUID().toString(),
+                        fromUid = myUser.uid,
+                        fromDisplayName = myUser.displayName,
+                        type = "FRIEND_ACCEPTED"
+                    )
+                )
+                onComplete(true)
+            }
+            .addOnFailureListener {
+                onComplete(false)
+            }
+    }
+
+    fun rejectFriendRequest(myUid: String, fromUid: String) {
+        if (!isCloudConfigured) return
+        rootRef().child("friend_requests").child(myUid).child(fromUid).removeValue()
+    }
+
+    // --- SYNCED CONTACT LIST (BOTH USERS LINKED AUTOMATICALLY) ---
+
+    fun observeMyContactUids(myUid: String, onContactUidsChanged: (List<String>) -> Unit) {
+        stopObservingMyContactUids()
+        if (!isCloudConfigured || myUid.startsWith("local_")) return
+
+        val ref = rootRef().child("user_contacts").child(myUid)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val uids = snapshot.children.mapNotNull { it.key }
+                onContactUidsChanged(uids)
+            }
+
+            override fun onCancelled(error: DatabaseError) = Unit
+        }
+        ref.addValueEventListener(listener)
+        myContactsRef = ref
+        myContactsListener = listener
+    }
+
+    fun stopObservingMyContactUids() {
+        val ref = myContactsRef
+        val listener = myContactsListener
+        if (ref != null && listener != null) {
+            ref.removeEventListener(listener)
+        }
+        myContactsRef = null
+        myContactsListener = null
     }
 
     fun observeContact(contactUid: String, onUpdate: (MsnUser) -> Unit) {
@@ -169,6 +309,76 @@ class FirebaseSyncManager(private val context: Context) {
         }
         contactListeners.clear()
     }
+
+    // --- GLOBAL ALERTS (NUDGES & REQUESTS EVEN WHEN CHAT IS CLOSED) ---
+
+    fun pushGlobalAlert(targetUid: String, alert: GlobalAlert) {
+        if (!isCloudConfigured || targetUid.startsWith("local_") || targetUid.startsWith("contact_")) return
+        try {
+            val payload = mapOf(
+                "id" to alert.id,
+                "fromUid" to alert.fromUid,
+                "fromDisplayName" to alert.fromDisplayName,
+                "type" to alert.type,
+                "winkId" to alert.winkId,
+                "timestamp" to alert.timestamp
+            )
+            rootRef().child("alerts").child(targetUid).child(alert.id).setValue(payload)
+        } catch (_: Exception) {
+            // Ignorado
+        }
+    }
+
+    fun observeGlobalAlerts(myUid: String, onAlertReceived: (GlobalAlert) -> Unit) {
+        stopObservingGlobalAlerts()
+        if (!isCloudConfigured || myUid.startsWith("local_")) return
+
+        val ref = rootRef().child("alerts").child(myUid)
+        val listener = object : ChildEventListener {
+            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                val id = snapshot.child("id").getValue(String::class.java) ?: snapshot.key ?: return
+                val fromUid = snapshot.child("fromUid").getValue(String::class.java) ?: ""
+                val fromDisplayName = snapshot.child("fromDisplayName").getValue(String::class.java) ?: "Contacto"
+                val type = snapshot.child("type").getValue(String::class.java) ?: "NUDGE"
+                val winkId = snapshot.child("winkId").getValue(String::class.java) ?: ""
+                val timestamp = snapshot.child("timestamp").getValue(Long::class.java) ?: System.currentTimeMillis()
+
+                // Remove immediately so it doesn't replay on restart
+                snapshot.ref.removeValue()
+
+                onAlertReceived(
+                    GlobalAlert(
+                        id = id,
+                        fromUid = fromUid,
+                        fromDisplayName = fromDisplayName,
+                        type = type,
+                        winkId = winkId,
+                        timestamp = timestamp
+                    )
+                )
+            }
+
+            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) = Unit
+            override fun onChildRemoved(snapshot: DataSnapshot) = Unit
+            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
+            override fun onCancelled(error: DatabaseError) = Unit
+        }
+        ref.addChildEventListener(listener)
+        alertsRef = ref
+        alertsListener = listener
+    }
+
+    fun stopObservingGlobalAlerts() {
+        val ref = alertsRef
+        val listener = alertsListener
+        if (ref != null && listener != null) {
+            ref.removeEventListener(listener)
+        }
+        alertsRef = null
+        alertsListener = null
+    }
+
+    // --- REAL-TIME CHAT ---
 
     fun startListeningChat(
         myUid: String,
@@ -249,13 +459,20 @@ class FirebaseSyncManager(private val context: Context) {
             )
             db.child("chats").child(chatId).child("messages").child(message.id).setValue(payload)
         } catch (_: Exception) {
-            // Respaldo local ya guardado en LocalStore
+            // Respaldo local ya guardado
         }
     }
 
-    fun signOut(uid: String) {
+    fun stopAllListeners() {
         stopListeningChat()
+        stopObservingFriendRequests()
+        stopObservingMyContactUids()
+        stopObservingGlobalAlerts()
         stopObservingAllContacts()
+    }
+
+    fun signOut(uid: String) {
+        stopAllListeners()
         if (!isCloudConfigured) return
         try {
             if (!uid.startsWith("local_")) {

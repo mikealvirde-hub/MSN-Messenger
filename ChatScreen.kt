@@ -19,12 +19,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,7 +65,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -88,6 +87,8 @@ fun ChatScreen(
     contact: MsnUser,
     messages: List<ChatMessage>,
     networkMode: NetworkMode,
+    incomingWinkTrigger: Pair<String, WinkItem>? = null,
+    incomingNudgeTrigger: String? = null,
     onBack: () -> Unit,
     onSendText: (String, Long) -> Unit,
     onSendNudge: () -> Unit,
@@ -96,7 +97,6 @@ fun ChatScreen(
     onSendImage: (Uri) -> Unit,
     onSendVideo: (Uri) -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -123,6 +123,29 @@ fun ChatScreen(
         if (uri != null) onSendVideo(uri)
     }
 
+    fun runShakeAnimation() {
+        scope.launch {
+            val offsets = listOf(-22f, 22f, -16f, 16f, -10f, 10f, 0f)
+            for (x in offsets) {
+                shakeOffset.animateTo(x, animationSpec = tween(42))
+            }
+        }
+    }
+
+    // Auto-show fullscreen Wink animation on RECEIVER's phone
+    LaunchedEffect(incomingWinkTrigger?.first) {
+        if (incomingWinkTrigger != null) {
+            activeWinkOverlay = incomingWinkTrigger.second
+        }
+    }
+
+    // Auto-shake chat screen on RECEIVER's phone when a Nudge arrives
+    LaunchedEffect(incomingNudgeTrigger) {
+        if (incomingNudgeTrigger != null) {
+            runShakeAnimation()
+        }
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
@@ -138,17 +161,8 @@ fun ChatScreen(
 
     LaunchedEffect(activeWinkOverlay) {
         if (activeWinkOverlay != null) {
-            delay(2300L)
+            delay(2500L)
             activeWinkOverlay = null
-        }
-    }
-
-    fun runShakeAnimation() {
-        scope.launch {
-            val offsets = listOf(-18f, 18f, -14f, 14f, -8f, 8f, 0f)
-            for (x in offsets) {
-                shakeOffset.animateTo(x, animationSpec = tween(42))
-            }
         }
     }
 
@@ -272,7 +286,7 @@ fun ChatScreen(
                 }
             }
 
-            // Classic MSN Toolbar (Zumbido, 16 Guiños, Foto, Video, Emoticones)
+            // Classic MSN Toolbar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -367,7 +381,7 @@ fun ChatScreen(
             }
         }
 
-        // Fullscreen Animated Wink Overlay
+        // Fullscreen Animated Wink Overlay (Shown for BOTH sender and receiver!)
         activeWinkOverlay?.let { wink ->
             Box(
                 modifier = Modifier
@@ -383,18 +397,18 @@ fun ChatScreen(
                         .background(Color.White)
                         .padding(horizontal = 32.dp, vertical = 26.dp)
                 ) {
-                    Text(wink.emoji, fontSize = 68.sp)
+                    Text(wink.emoji, fontSize = 72.sp)
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = wink.title,
-                        fontSize = 22.sp,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color(wink.accentHex)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = wink.phrase,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         color = MsnColors.TextPrimary,
                         textAlign = TextAlign.Center
                     )

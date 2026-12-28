@@ -1,6 +1,7 @@
 package com.msnmessenger.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,8 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,13 +22,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,12 +55,18 @@ import androidx.compose.ui.unit.sp
 fun ContactsScreen(
     currentUser: MsnUser,
     contacts: List<MsnUser>,
+    friendRequests: List<FriendRequest>,
     networkMode: NetworkMode,
     loginBannerText: String?,
+    globalNudgeBanner: Pair<String, String>?, // Pair(fromUid, fromDisplayName)
+    onDismissNudgeBanner: () -> Unit,
+    onOpenChatByUid: (String) -> Unit,
     onOpenAvatarPicker: () -> Unit,
     onStatusChange: (UserStatus) -> Unit,
     onPersonalMessageChange: (String) -> Unit,
-    onAddContact: (username: String, displayName: String) -> Unit,
+    onSendFriendRequest: (username: String) -> Unit,
+    onAcceptRequest: (FriendRequest) -> Unit,
+    onRejectRequest: (FriendRequest) -> Unit,
     onOpenChat: (MsnUser) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -184,13 +195,52 @@ fun ContactsScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        // Automatic network optimization indicator (no switches)
                         Text(
                             text = "@${currentUser.username}  •  ${netProfile.badgeText}",
                             color = Color(0xFFC4E6FF),
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Global Nudge Alert Banner (when a nudge arrives while chat is closed)
+            if (globalNudgeBanner != null) {
+                val (fromUid, fromName) = globalNudgeBanner
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFFFEFEA))
+                        .border(1.5.dp, MsnColors.NudgeOrange, RoundedCornerShape(14.dp))
+                        .clickable {
+                            onDismissNudgeBanner()
+                            onOpenChatByUid(fromUid)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = MsnColors.NudgeOrange,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "⚡ ¡$fromName te ha enviado un zumbido!",
+                            color = Color(0xFFB83210),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "Toca aquí para abrir el chat",
+                            color = MsnColors.TextSecondary,
+                            fontSize = 11.sp
                         )
                     }
                 }
@@ -209,13 +259,33 @@ fun ContactsScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             )
 
-            // Contacts List
+            // Contacts & Friend Requests List
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .padding(horizontal = 14.dp)
             ) {
+                if (friendRequests.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Solicitudes de amistad (${friendRequests.size})",
+                            color = Color(0xFFB45309),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    }
+                    items(friendRequests, key = { "req_${it.fromUid}" }) { req ->
+                        FriendRequestCard(
+                            request = req,
+                            onAccept = { onAcceptRequest(req) },
+                            onReject = { onRejectRequest(req) }
+                        )
+                    }
+                    item { Spacer(modifier = Modifier.height(8.dp)) }
+                }
+
                 item {
                     SectionHeader(
                         title = "Conectados (${onlineContacts.size})",
@@ -243,7 +313,7 @@ fun ContactsScreen(
                     }
                 }
 
-                if (contacts.isEmpty()) {
+                if (contacts.isEmpty() && friendRequests.isEmpty()) {
                     item {
                         Column(
                             modifier = Modifier
@@ -258,7 +328,7 @@ fun ContactsScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Toca el ícono + arriba para agregar a alguien por @usuario",
+                                text = "Toca + arriba y escribe el @usuario para enviar solicitud",
                                 color = MsnColors.TextSecondary,
                                 fontSize = 12.sp
                             )
@@ -276,6 +346,7 @@ fun ContactsScreen(
                     .padding(16.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xF5FFFFFF))
+                    .border(1.dp, MsnColors.GlassBorder, RoundedCornerShape(14.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -318,26 +389,25 @@ fun ContactsScreen(
         )
     }
 
+    // Simplified Add Contact Dialog: ONLY @usuario (sends real friend request)
     if (showAddContactDialog) {
-        var newUser by remember { mutableStateOf("") }
-        var newName by remember { mutableStateOf("") }
+        var targetUser by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddContactDialog = false },
-            title = { Text("Agregar contacto") },
+            title = { Text("Enviar solicitud de amistad", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    OutlinedTextField(
-                        value = newUser,
-                        onValueChange = { newUser = it },
-                        label = { Text("Usuario (@apodo)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    Text(
+                        text = "Escribe únicamente el @usuario de la persona. Recibirá tu solicitud al instante.",
+                        fontSize = 12.sp,
+                        color = MsnColors.TextSecondary
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        label = { Text("Nombre visible") },
+                        value = targetUser,
+                        onValueChange = { targetUser = it },
+                        label = { Text("Usuario") },
+                        prefix = { Text("@", color = MsnColors.SkyDeep, fontWeight = FontWeight.Bold) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -345,13 +415,13 @@ fun ContactsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val clean = newUser.trim().lowercase().replace("@", "").replace(" ", "")
+                    val clean = targetUser.trim().lowercase().replace("@", "").replace(" ", "")
                     if (clean.length >= 3) {
-                        onAddContact(clean, newName.trim().ifBlank { clean })
+                        onSendFriendRequest(clean)
                         showAddContactDialog = false
                     }
                 }) {
-                    Text("Agregar")
+                    Text("Enviar solicitud", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -360,6 +430,62 @@ fun ContactsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun FriendRequestCard(
+    request: FriendRequest,
+    onAccept: () -> Unit,
+    onReject: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFFFFFBEB))
+            .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(14.dp))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(request.fromAvatarEmoji.ifBlank { "🐻" }, fontSize = 26.sp)
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${request.fromDisplayName} quiere agregarte",
+                    fontWeight = FontWeight.Bold,
+                    color = MsnColors.TextPrimary,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = "@${request.fromUsername}",
+                    color = MsnColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = onAccept,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Aceptar", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            OutlinedButton(
+                onClick = onReject,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Rechazar", color = Color(0xFFB91C1C), fontSize = 13.sp)
+            }
+        }
     }
 }
 

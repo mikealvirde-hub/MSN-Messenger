@@ -14,24 +14,35 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
 
-private enum class WaveType {
-    SINE,
-    TRIANGLE,
-    ROCK_GUITAR,
-    NOISE_BURST
+private enum class Timbre {
+    BELL,
+    WARM_CHORD,
+    SUB_HEARTBEAT,
+    BIRD_CHIRP,
+    KISS_SMACK,
+    CLAP_NOISE,
+    GROWL_BUZZ,
+    ROCK_DISTORTION,
+    PARTY_HORN,
+    MUSIC_BOX,
+    SAD_HORN,
+    CARTOON_BOING,
+    WHISTLE_SLIDE
 }
 
-private data class SynthStep(
+private data class SoundNote(
     val startFreq: Double,
     val endFreq: Double = startFreq,
     val durationMs: Int,
-    val wave: WaveType = WaveType.SINE,
-    val decay: Double = 4.2,
-    val gain: Double = 0.36
+    val timbre: Timbre = Timbre.BELL,
+    val decay: Double = 3.8,
+    val gain: Double = 0.42,
+    val chordRatio: Double = 0.0
 )
 
 class SoundAndNudgeEngine(private val context: Context) {
@@ -39,21 +50,31 @@ class SoundAndNudgeEngine(private val context: Context) {
     private val scope = CoroutineScope(Dispatchers.Default)
 
     fun playLoginChime() {
-        playSynthSequence(
+        playSequence(
             listOf(
-                SynthStep(523.25, 523.25, 95),
-                SynthStep(659.25, 659.25, 95),
-                SynthStep(783.99, 783.99, 120),
-                SynthStep(1046.50, 1046.50, 210)
+                SoundNote(523.25, 523.25, 95, Timbre.BELL, decay = 3.5),
+                SoundNote(659.25, 659.25, 95, Timbre.BELL, decay = 3.5),
+                SoundNote(783.99, 783.99, 115, Timbre.BELL, decay = 3.0),
+                SoundNote(1046.50, 1046.50, 230, Timbre.WARM_CHORD, decay = 2.4, chordRatio = 0.5)
             )
         )
     }
 
     fun playMessagePop() {
-        playSynthSequence(
+        playSequence(
             listOf(
-                SynthStep(620.0, 620.0, 65),
-                SynthStep(930.0, 930.0, 105)
+                SoundNote(640.0, 680.0, 55, Timbre.BELL, decay = 6.0, gain = 0.36),
+                SoundNote(960.0, 960.0, 95, Timbre.BELL, decay = 5.0, gain = 0.36)
+            )
+        )
+    }
+
+    fun playFriendRequestChime() {
+        playSequence(
+            listOf(
+                SoundNote(587.33, 587.33, 110, Timbre.BELL, decay = 3.0),
+                SoundNote(880.00, 880.00, 110, Timbre.BELL, decay = 3.0),
+                SoundNote(1174.66, 1174.66, 220, Timbre.WARM_CHORD, decay = 2.4, chordRatio = 0.75)
             )
         )
     }
@@ -63,177 +84,181 @@ class SoundAndNudgeEngine(private val context: Context) {
     }
 
     fun playWinkSound(winkId: String) {
-        val steps: List<SynthStep> = when (winkId) {
-            // --- CARIÑO ---
+        val notes: List<SoundNote> = when (winkId) {
+            // 1. TE AMO: Dos latidos profundos graves (tum-tum) + acorde romántico cálido
             "te_amo" -> listOf(
-                // Latido cálido + arpegio romántico
-                SynthStep(110.0, 72.0, 95, WaveType.SINE, decay = 6.0, gain = 0.48),
-                SynthStep(0.0, 0.0, 55),
-                SynthStep(120.0, 75.0, 105, WaveType.SINE, decay = 6.0, gain = 0.48),
-                SynthStep(0.0, 0.0, 70),
-                SynthStep(523.25, 523.25, 110, WaveType.TRIANGLE, decay = 3.2),
-                SynthStep(659.25, 659.25, 110, WaveType.TRIANGLE, decay = 3.2),
-                SynthStep(783.99, 783.99, 120, WaveType.TRIANGLE, decay = 3.0),
-                SynthStep(1046.50, 1046.50, 240, WaveType.SINE, decay = 2.5)
+                SoundNote(105.0, 55.0, 130, Timbre.SUB_HEARTBEAT, decay = 5.5, gain = 0.65),
+                SoundNote(0.0, 0.0, 85),
+                SoundNote(115.0, 58.0, 150, Timbre.SUB_HEARTBEAT, decay = 5.0, gain = 0.65),
+                SoundNote(0.0, 0.0, 110),
+                SoundNote(392.0, 392.0, 140, Timbre.WARM_CHORD, decay = 2.2, gain = 0.40, chordRatio = 1.25),
+                SoundNote(523.25, 523.25, 320, Timbre.WARM_CHORD, decay = 1.8, gain = 0.44, chordRatio = 1.25)
             )
 
+            // 2. TE QUIERO MUCHO: Arpegio rápido de arpa aguda ascendente
             "te_quiero" -> listOf(
-                // Arpa dulce y cariñosa
-                SynthStep(440.0, 440.0, 90, WaveType.TRIANGLE, decay = 3.5),
-                SynthStep(554.37, 554.37, 90, WaveType.TRIANGLE, decay = 3.5),
-                SynthStep(659.25, 659.25, 100, WaveType.TRIANGLE, decay = 3.5),
-                SynthStep(880.0, 880.0, 140, WaveType.SINE, decay = 2.8),
-                SynthStep(1108.73, 1108.73, 210, WaveType.SINE, decay = 2.6)
+                SoundNote(523.25, 523.25, 70, Timbre.MUSIC_BOX, decay = 4.5, gain = 0.40),
+                SoundNote(659.25, 659.25, 70, Timbre.MUSIC_BOX, decay = 4.5, gain = 0.40),
+                SoundNote(783.99, 783.99, 70, Timbre.MUSIC_BOX, decay = 4.5, gain = 0.40),
+                SoundNote(1046.50, 1046.50, 80, Timbre.MUSIC_BOX, decay = 4.0, gain = 0.42),
+                SoundNote(1318.51, 1318.51, 80, Timbre.MUSIC_BOX, decay = 4.0, gain = 0.42),
+                SoundNote(1567.98, 1567.98, 260, Timbre.MUSIC_BOX, decay = 2.4, gain = 0.44)
             )
 
+            // 3. BESO VOLADO: Silbido coqueto + chasquido "MUAK" seco y claro
             "beso" -> listOf(
-                // Deslizamiento suave + "muak" pop
-                SynthStep(420.0, 1150.0, 130, WaveType.SINE, decay = 3.5, gain = 0.34),
-                SynthStep(0.0, 0.0, 45),
-                SynthStep(1400.0, 620.0, 70, WaveType.NOISE_BURST, decay = 9.0, gain = 0.40),
-                SynthStep(980.0, 1320.0, 140, WaveType.SINE, decay = 4.0, gain = 0.32)
+                SoundNote(650.0, 1450.0, 150, Timbre.WHISTLE_SLIDE, decay = 2.6, gain = 0.42),
+                SoundNote(0.0, 0.0, 55),
+                SoundNote(1600.0, 320.0, 75, Timbre.KISS_SMACK, decay = 8.5, gain = 0.62),
+                SoundNote(0.0, 0.0, 30),
+                SoundNote(1100.0, 1550.0, 110, Timbre.WHISTLE_SLIDE, decay = 4.0, gain = 0.36)
             )
 
+            // 4. ABRAZO FUERTE: Acorde grave-medio envolvente y lento tipo pad cálido
             "abrazo" -> listOf(
-                // Acorde envolvente cálido y sereno
-                SynthStep(261.63, 293.66, 150, WaveType.TRIANGLE, decay = 2.2),
-                SynthStep(329.63, 392.00, 170, WaveType.TRIANGLE, decay = 2.2),
-                SynthStep(523.25, 523.25, 260, WaveType.SINE, decay = 2.0)
+                SoundNote(220.0, 246.94, 240, Timbre.WARM_CHORD, decay = 1.4, gain = 0.44, chordRatio = 1.5),
+                SoundNote(261.63, 293.66, 260, Timbre.WARM_CHORD, decay = 1.4, gain = 0.46, chordRatio = 1.5),
+                SoundNote(329.63, 329.63, 360, Timbre.WARM_CHORD, decay = 1.5, gain = 0.44, chordRatio = 1.25)
             )
 
-            // --- SALUDOS ---
+            // 5. BUEN DÍA: Canto de pajarito mañanero (trinos agudos con vibrato rápido)
             "buen_dia" -> listOf(
-                // Trino alegre de mañana soleada
-                SynthStep(783.99, 1046.50, 85, WaveType.SINE, decay = 4.0),
-                SynthStep(0.0, 0.0, 35),
-                SynthStep(880.0, 1174.66, 85, WaveType.SINE, decay = 4.0),
-                SynthStep(0.0, 0.0, 40),
-                SynthStep(1046.50, 1046.50, 95, WaveType.TRIANGLE, decay = 3.2),
-                SynthStep(1318.51, 1318.51, 180, WaveType.SINE, decay = 2.6)
+                SoundNote(1550.0, 2300.0, 85, Timbre.BIRD_CHIRP, decay = 3.2, gain = 0.42),
+                SoundNote(0.0, 0.0, 40),
+                SoundNote(1750.0, 2600.0, 85, Timbre.BIRD_CHIRP, decay = 3.2, gain = 0.42),
+                SoundNote(0.0, 0.0, 55),
+                SoundNote(2100.0, 1650.0, 70, Timbre.BIRD_CHIRP, decay = 3.8, gain = 0.40),
+                SoundNote(1800.0, 2750.0, 140, Timbre.BIRD_CHIRP, decay = 2.8, gain = 0.42)
             )
 
+            // 6. BUENAS NOCHES: Cajita musical de cuna lenta y suave (notas espaciadas)
             "buenas_noches" -> listOf(
-                // Cajita musical de cuna descendente
-                SynthStep(987.77, 987.77, 140, WaveType.SINE, decay = 2.8, gain = 0.30),
-                SynthStep(783.99, 783.99, 140, WaveType.SINE, decay = 2.8, gain = 0.30),
-                SynthStep(659.25, 659.25, 160, WaveType.SINE, decay = 2.6, gain = 0.28),
-                SynthStep(523.25, 523.25, 290, WaveType.SINE, decay = 2.0, gain = 0.28)
+                SoundNote(987.77, 987.77, 220, Timbre.MUSIC_BOX, decay = 2.2, gain = 0.34),
+                SoundNote(880.00, 880.00, 220, Timbre.MUSIC_BOX, decay = 2.2, gain = 0.32),
+                SoundNote(783.99, 783.99, 240, Timbre.MUSIC_BOX, decay = 2.0, gain = 0.30),
+                SoundNote(659.25, 659.25, 260, Timbre.MUSIC_BOX, decay = 1.8, gain = 0.28),
+                SoundNote(523.25, 523.25, 420, Timbre.MUSIC_BOX, decay = 1.4, gain = 0.28)
             )
 
+            // 7. HASTA MAÑANA: Timbre clásico de despedida en 3 notas con eco
             "hasta_manana" -> listOf(
-                // Despedida amistosa en dos tiempos
-                SynthStep(659.25, 659.25, 110, WaveType.TRIANGLE, decay = 3.5),
-                SynthStep(523.25, 523.25, 110, WaveType.TRIANGLE, decay = 3.5),
-                SynthStep(0.0, 0.0, 45),
-                SynthStep(587.33, 783.99, 200, WaveType.SINE, decay = 2.8)
+                SoundNote(783.99, 783.99, 130, Timbre.BELL, decay = 3.2, gain = 0.42),
+                SoundNote(659.25, 659.25, 130, Timbre.BELL, decay = 3.2, gain = 0.40),
+                SoundNote(0.0, 0.0, 60),
+                SoundNote(523.25, 523.25, 130, Timbre.BELL, decay = 3.0, gain = 0.38),
+                SoundNote(783.99, 783.99, 260, Timbre.BELL, decay = 2.2, gain = 0.42)
             )
 
+            // 8. GRACIAS: Doble campana brillante tipo "ding-dong" agradecido
             "gracias" -> listOf(
-                // Cadencia cálida de agradecimiento
-                SynthStep(523.25, 523.25, 100, WaveType.TRIANGLE, decay = 3.5),
-                SynthStep(659.25, 659.25, 100, WaveType.TRIANGLE, decay = 3.5),
-                SynthStep(783.99, 783.99, 120, WaveType.TRIANGLE, decay = 3.0),
-                SynthStep(659.25, 659.25, 100, WaveType.SINE, decay = 3.2),
-                SynthStep(1046.50, 1046.50, 220, WaveType.SINE, decay = 2.5)
+                SoundNote(659.25, 659.25, 160, Timbre.WARM_CHORD, decay = 2.8, gain = 0.42, chordRatio = 1.5),
+                SoundNote(0.0, 0.0, 50),
+                SoundNote(880.00, 880.00, 320, Timbre.WARM_CHORD, decay = 2.0, gain = 0.45, chordRatio = 1.25)
             )
 
-            // --- EMOCIONES ---
+            // 9. JAJAJA (RISA): 5 rebotes cómicos rápidos tipo caricatura "ja-ja-ja-ja-ja"
             "risa" -> listOf(
-                // Saltitos juguetones tipo "ja-ja-ja-ja"
-                SynthStep(520.0, 740.0, 75, WaveType.TRIANGLE, decay = 5.5),
-                SynthStep(0.0, 0.0, 45),
-                SynthStep(560.0, 800.0, 75, WaveType.TRIANGLE, decay = 5.5),
-                SynthStep(0.0, 0.0, 45),
-                SynthStep(600.0, 860.0, 75, WaveType.TRIANGLE, decay = 5.5),
-                SynthStep(0.0, 0.0, 45),
-                SynthStep(660.0, 980.0, 110, WaveType.TRIANGLE, decay = 4.5)
+                SoundNote(420.0, 880.0, 75, Timbre.CARTOON_BOING, decay = 4.5, gain = 0.48),
+                SoundNote(0.0, 0.0, 45),
+                SoundNote(460.0, 940.0, 75, Timbre.CARTOON_BOING, decay = 4.5, gain = 0.48),
+                SoundNote(0.0, 0.0, 45),
+                SoundNote(500.0, 1020.0, 75, Timbre.CARTOON_BOING, decay = 4.5, gain = 0.48),
+                SoundNote(0.0, 0.0, 45),
+                SoundNote(540.0, 1120.0, 75, Timbre.CARTOON_BOING, decay = 4.5, gain = 0.48),
+                SoundNote(0.0, 0.0, 40),
+                SoundNote(600.0, 1280.0, 120, Timbre.CARTOON_BOING, decay = 3.5, gain = 0.50)
             )
 
+            // 10. ¡WOW! (SORPRESA): Silbido ascendente muy largo y pronunciado + campanazo agudo
             "sorpresa" -> listOf(
-                // Glissando ascendente "¡Wooow!" + destello
-                SynthStep(280.0, 1180.0, 220, WaveType.SINE, decay = 2.4, gain = 0.38),
-                SynthStep(0.0, 0.0, 35),
-                SynthStep(1318.51, 1318.51, 140, WaveType.TRIANGLE, decay = 4.0)
+                SoundNote(240.0, 1850.0, 310, Timbre.WHISTLE_SLIDE, decay = 1.6, gain = 0.46),
+                SoundNote(0.0, 0.0, 35),
+                SoundNote(1975.53, 1975.53, 180, Timbre.BELL, decay = 3.2, gain = 0.44)
             )
 
+            // 11. ENOJADO: Gruñido grave áspero y vibrante "GRRRRR - GRRR"
             "enojado" -> listOf(
-                // Gruñido grave descendente "Grrr"
-                SynthStep(195.0, 125.0, 150, WaveType.ROCK_GUITAR, decay = 3.0, gain = 0.36),
-                SynthStep(0.0, 0.0, 45),
-                SynthStep(175.0, 105.0, 180, WaveType.ROCK_GUITAR, decay = 2.8, gain = 0.38)
+                SoundNote(155.0, 88.0, 210, Timbre.GROWL_BUZZ, decay = 2.0, gain = 0.52),
+                SoundNote(0.0, 0.0, 65),
+                SoundNote(140.0, 72.0, 260, Timbre.GROWL_BUZZ, decay = 1.8, gain = 0.55)
             )
 
+            // 12. TE EXTRAÑO (TRISTE): Clásico "waa-waa-waaa" descendente melancólico
             "triste" -> listOf(
-                // Suspiro melancólico descendente en menor
-                SynthStep(587.33, 554.37, 170, WaveType.SINE, decay = 2.5, gain = 0.32),
-                SynthStep(523.25, 493.88, 180, WaveType.SINE, decay = 2.5, gain = 0.30),
-                SynthStep(440.00, 392.00, 280, WaveType.SINE, decay = 2.0, gain = 0.28)
+                SoundNote(392.00, 370.00, 210, Timbre.SAD_HORN, decay = 1.8, gain = 0.44),
+                SoundNote(0.0, 0.0, 45),
+                SoundNote(369.99, 349.23, 210, Timbre.SAD_HORN, decay = 1.8, gain = 0.44),
+                SoundNote(0.0, 0.0, 45),
+                SoundNote(349.23, 293.66, 420, Timbre.SAD_HORN, decay = 1.3, gain = 0.46)
             )
 
-            // --- CELEBRACIÓN ---
+            // 13. ¡FIESTA!: Fanfarria de corneta + explosión de confeti
             "fiesta" -> listOf(
-                // Trompetilla de fiesta + pop de confeti
-                SynthStep(523.25, 523.25, 75, WaveType.ROCK_GUITAR, decay = 4.5, gain = 0.30),
-                SynthStep(659.25, 659.25, 75, WaveType.ROCK_GUITAR, decay = 4.5, gain = 0.30),
-                SynthStep(783.99, 783.99, 85, WaveType.ROCK_GUITAR, decay = 4.0, gain = 0.30),
-                SynthStep(1046.50, 1120.0, 190, WaveType.ROCK_GUITAR, decay = 2.6, gain = 0.32),
-                SynthStep(0.0, 0.0, 30),
-                SynthStep(900.0, 300.0, 65, WaveType.NOISE_BURST, decay = 10.0, gain = 0.42)
+                SoundNote(523.25, 523.25, 90, Timbre.PARTY_HORN, decay = 3.2, gain = 0.42),
+                SoundNote(659.25, 659.25, 90, Timbre.PARTY_HORN, decay = 3.2, gain = 0.42),
+                SoundNote(783.99, 783.99, 95, Timbre.PARTY_HORN, decay = 3.0, gain = 0.42),
+                SoundNote(1046.50, 1140.0, 220, Timbre.PARTY_HORN, decay = 2.0, gain = 0.46),
+                SoundNote(0.0, 0.0, 30),
+                SoundNote(0.0, 0.0, 95, Timbre.CLAP_NOISE, decay = 7.0, gain = 0.58)
             )
 
+            // 14. APLAUSOS: 6 palmas secas y rápidas (100% percusión real)
             "aplausos" -> listOf(
-                // Palmas rítmicas nítidas
-                SynthStep(0.0, 0.0, 75, WaveType.NOISE_BURST, decay = 10.0, gain = 0.44),
-                SynthStep(0.0, 0.0, 75),
-                SynthStep(0.0, 0.0, 75, WaveType.NOISE_BURST, decay = 10.0, gain = 0.44),
-                SynthStep(0.0, 0.0, 75),
-                SynthStep(0.0, 0.0, 75, WaveType.NOISE_BURST, decay = 10.0, gain = 0.46),
-                SynthStep(0.0, 0.0, 65),
-                SynthStep(0.0, 0.0, 95, WaveType.NOISE_BURST, decay = 8.5, gain = 0.48)
+                SoundNote(0.0, 0.0, 65, Timbre.CLAP_NOISE, decay = 11.0, gain = 0.56),
+                SoundNote(0.0, 0.0, 55),
+                SoundNote(0.0, 0.0, 65, Timbre.CLAP_NOISE, decay = 11.0, gain = 0.56),
+                SoundNote(0.0, 0.0, 55),
+                SoundNote(0.0, 0.0, 65, Timbre.CLAP_NOISE, decay = 11.0, gain = 0.58),
+                SoundNote(0.0, 0.0, 50),
+                SoundNote(0.0, 0.0, 65, Timbre.CLAP_NOISE, decay = 11.0, gain = 0.60),
+                SoundNote(0.0, 0.0, 50),
+                SoundNote(0.0, 0.0, 75, Timbre.CLAP_NOISE, decay = 9.5, gain = 0.62)
             )
 
+            // 15. ¡GENIAL! (ESTRELLA): Cascada mágica súper aguda de 6 destellos
             "estrella" -> listOf(
-                // Destello mágico de estrellas
-                SynthStep(880.0, 880.0, 70, WaveType.SINE, decay = 4.5),
-                SynthStep(1174.66, 1174.66, 70, WaveType.SINE, decay = 4.5),
-                SynthStep(1318.51, 1318.51, 75, WaveType.SINE, decay = 4.2),
-                SynthStep(1760.0, 1760.0, 180, WaveType.SINE, decay = 3.0)
+                SoundNote(1046.50, 1046.50, 55, Timbre.BELL, decay = 5.5, gain = 0.38),
+                SoundNote(1318.51, 1318.51, 55, Timbre.BELL, decay = 5.5, gain = 0.38),
+                SoundNote(1567.98, 1567.98, 55, Timbre.BELL, decay = 5.5, gain = 0.40),
+                SoundNote(2093.00, 2093.00, 65, Timbre.BELL, decay = 5.0, gain = 0.42),
+                SoundNote(2637.02, 2637.02, 190, Timbre.BELL, decay = 3.0, gain = 0.42)
             )
 
+            // 16. ¡ROCK! (GUITARRA): Riff de guitarra eléctrica pesada con distorsión y power chord
             "guitarra" -> listOf(
-                // Riff de guitarra eléctrica rockera
-                SynthStep(164.81, 164.81, 95, WaveType.ROCK_GUITAR, decay = 3.2, gain = 0.36),
-                SynthStep(196.00, 196.00, 95, WaveType.ROCK_GUITAR, decay = 3.2, gain = 0.36),
-                SynthStep(220.00, 220.00, 110, WaveType.ROCK_GUITAR, decay = 3.0, gain = 0.36),
-                SynthStep(246.94, 246.94, 85, WaveType.ROCK_GUITAR, decay = 3.5, gain = 0.36),
-                SynthStep(329.63, 311.13, 240, WaveType.ROCK_GUITAR, decay = 2.2, gain = 0.38)
+                SoundNote(146.83, 146.83, 110, Timbre.ROCK_DISTORTION, decay = 2.6, gain = 0.48, chordRatio = 1.5),
+                SoundNote(0.0, 0.0, 25),
+                SoundNote(174.61, 174.61, 110, Timbre.ROCK_DISTORTION, decay = 2.6, gain = 0.48, chordRatio = 1.5),
+                SoundNote(0.0, 0.0, 25),
+                SoundNote(196.00, 196.00, 130, Timbre.ROCK_DISTORTION, decay = 2.4, gain = 0.48, chordRatio = 1.5),
+                SoundNote(146.83, 146.83, 90, Timbre.ROCK_DISTORTION, decay = 3.0, gain = 0.48, chordRatio = 1.5),
+                SoundNote(220.00, 196.00, 300, Timbre.ROCK_DISTORTION, decay = 1.6, gain = 0.52, chordRatio = 1.5)
             )
 
             else -> listOf(
-                SynthStep(587.33, 587.33, 80),
-                SynthStep(880.0, 880.0, 80),
-                SynthStep(1174.66, 1174.66, 160)
+                SoundNote(587.33, 587.33, 85, Timbre.BELL),
+                SoundNote(880.0, 880.0, 140, Timbre.BELL)
             )
         }
-        playSynthSequence(steps)
+        playSequence(notes)
     }
 
     fun triggerNudge() {
         vibrateNudge()
-        playSynthSequence(
+        playSequence(
             listOf(
-                SynthStep(185.0, 165.0, 110, WaveType.ROCK_GUITAR, decay = 3.5, gain = 0.42),
-                SynthStep(0.0, 0.0, 55),
-                SynthStep(165.0, 150.0, 110, WaveType.ROCK_GUITAR, decay = 3.5, gain = 0.42),
-                SynthStep(0.0, 0.0, 55),
-                SynthStep(190.0, 170.0, 130, WaveType.ROCK_GUITAR, decay = 3.2, gain = 0.42)
+                SoundNote(180.0, 155.0, 120, Timbre.GROWL_BUZZ, decay = 2.8, gain = 0.52),
+                SoundNote(0.0, 0.0, 50),
+                SoundNote(165.0, 140.0, 120, Timbre.GROWL_BUZZ, decay = 2.8, gain = 0.52),
+                SoundNote(0.0, 0.0, 50),
+                SoundNote(195.0, 160.0, 150, Timbre.GROWL_BUZZ, decay = 2.5, gain = 0.54)
             )
         )
     }
 
     private fun vibrateNudge() {
         try {
-            val pattern = longArrayOf(0, 110, 60, 110, 60, 140)
+            val pattern = longArrayOf(0, 130, 60, 130, 60, 170)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
                 manager.defaultVibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
@@ -247,48 +272,106 @@ class SoundAndNudgeEngine(private val context: Context) {
         }
     }
 
-    private fun playSynthSequence(steps: List<SynthStep>) {
+    private fun playSequence(notes: List<SoundNote>) {
         scope.launch {
             try {
                 val sampleRate = 22050
-                val totalSamples = steps.sumOf { (sampleRate * it.durationMs) / 1000 }
+                val totalSamples = notes.sumOf { (sampleRate * it.durationMs) / 1000 }
                 if (totalSamples <= 0) return@launch
                 val pcm = ShortArray(totalSamples)
                 var offset = 0
 
-                for (step in steps) {
-                    val count = (sampleRate * step.durationMs) / 1000
+                for (note in notes) {
+                    val count = (sampleRate * note.durationMs) / 1000
                     var phase = 0.0
+                    var chordPhase = 0.0
                     for (i in 0 until count) {
                         val progress = i.toDouble() / maxOf(1, count)
-                        val envelope = exp(-step.decay * progress)
-                        val sample: Double = when (step.wave) {
-                            WaveType.NOISE_BURST -> {
-                                (Random.nextDouble() * 2.0 - 1.0) * envelope
+                        val t = i.toDouble() / sampleRate
+                        val attack = minOf(1.0, i / 120.0)
+                        val env = attack * exp(-note.decay * progress)
+
+                        val sample: Double = when (note.timbre) {
+                            Timbre.CLAP_NOISE -> {
+                                val noise = Random.nextDouble() * 2.0 - 1.0
+                                val snap = sin(2.0 * PI * 1250.0 * t) * 0.25
+                                (noise * 0.85 + snap) * exp(-note.decay * progress)
+                            }
+                            Timbre.KISS_SMACK -> {
+                                val freq = note.startFreq + (note.endFreq - note.startFreq) * progress
+                                phase += 2.0 * PI * freq / sampleRate
+                                val noise = (Random.nextDouble() * 2.0 - 1.0) * 0.55
+                                (sin(phase) * 0.6 + noise) * exp(-note.decay * progress)
                             }
                             else -> {
-                                val freq = step.startFreq + (step.endFreq - step.startFreq) * progress
-                                if (freq <= 0.0) {
+                                val baseFreq = note.startFreq + (note.endFreq - note.startFreq) * progress
+                                if (baseFreq <= 0.0) {
                                     0.0
                                 } else {
-                                    phase += 2.0 * PI * freq / sampleRate
-                                    val raw = when (step.wave) {
-                                        WaveType.SINE -> sin(phase)
-                                        WaveType.TRIANGLE -> {
-                                            val norm = (phase / (2.0 * PI)) % 1.0
-                                            4.0 * abs(norm - 0.5) - 1.0
-                                        }
-                                        WaveType.ROCK_GUITAR -> {
-                                            val fundamental = sin(phase) + 0.5 * sin(phase * 2.0) + 0.25 * sin(phase * 3.0)
-                                            tanh(fundamental * 2.4)
-                                        }
-                                        WaveType.NOISE_BURST -> 0.0
+                                    val vibrato = when (note.timbre) {
+                                        Timbre.BIRD_CHIRP -> sin(2.0 * PI * 32.0 * t) * 140.0
+                                        Timbre.SAD_HORN -> sin(2.0 * PI * 6.0 * t) * 7.0
+                                        Timbre.PARTY_HORN -> sin(2.0 * PI * 14.0 * t) * 12.0
+                                        else -> 0.0
                                     }
-                                    raw * envelope
+                                    val freq = maxOf(20.0, baseFreq + vibrato)
+                                    phase += 2.0 * PI * freq / sampleRate
+                                    if (note.chordRatio > 0.0) {
+                                        chordPhase += 2.0 * PI * (freq * note.chordRatio) / sampleRate
+                                    }
+
+                                    val raw = when (note.timbre) {
+                                        Timbre.BELL -> {
+                                            sin(phase) * 0.75 + sin(phase * 2.75) * 0.25
+                                        }
+                                        Timbre.WARM_CHORD -> {
+                                            val main = sin(phase) * 0.65 + sin(phase * 2.0) * 0.15
+                                            val harm = if (note.chordRatio > 0.0) sin(chordPhase) * 0.45 else 0.0
+                                            main + harm
+                                        }
+                                        Timbre.SUB_HEARTBEAT -> {
+                                            tanh(sin(phase) * 1.9)
+                                        }
+                                        Timbre.BIRD_CHIRP -> {
+                                            sin(phase) * 0.85 + sin(phase * 2.0) * 0.15
+                                        }
+                                        Timbre.MUSIC_BOX -> {
+                                            sin(phase) * 0.8 + sin(phase * 3.0) * 0.2
+                                        }
+                                        Timbre.GROWL_BUZZ -> {
+                                            val sq = sign(sin(phase)) * 0.5 + sin(phase * 1.5) * 0.35
+                                            val am = 0.65 + 0.35 * sin(2.0 * PI * 28.0 * t)
+                                            tanh(sq * 2.2) * am
+                                        }
+                                        Timbre.ROCK_DISTORTION -> {
+                                            val root = sin(phase) + 0.5 * sin(phase * 2.0) + 0.35 * sin(phase * 3.0)
+                                            val fifth = if (note.chordRatio > 0.0) sin(chordPhase) * 0.7 else 0.0
+                                            tanh((root + fifth) * 3.0)
+                                        }
+                                        Timbre.PARTY_HORN -> {
+                                            val norm = (phase / (2.0 * PI)) % 1.0
+                                            val saw = 2.0 * norm - 1.0
+                                            tanh((saw * 0.7 + sin(phase * 2.0) * 0.3) * 1.8)
+                                        }
+                                        Timbre.SAD_HORN -> {
+                                            val norm = (phase / (2.0 * PI)) % 1.0
+                                            val tri = 4.0 * abs(norm - 0.5) - 1.0
+                                            tri * 0.7 + sin(phase * 2.0) * 0.3
+                                        }
+                                        Timbre.CARTOON_BOING -> {
+                                            sin(phase) * 0.7 + sign(sin(phase)) * 0.25
+                                        }
+                                        Timbre.WHISTLE_SLIDE -> {
+                                            sin(phase)
+                                        }
+                                        Timbre.CLAP_NOISE, Timbre.KISS_SMACK -> 0.0
+                                    }
+                                    raw * env
                                 }
                             }
                         }
-                        val clamped = (sample * step.gain).coerceIn(-0.95, 0.95)
+
+                        val clamped = (sample * note.gain).coerceIn(-0.96, 0.96)
                         pcm[offset + i] = (clamped * Short.MAX_VALUE).toInt().toShort()
                     }
                     offset += count
@@ -319,8 +402,8 @@ class SoundAndNudgeEngine(private val context: Context) {
 
                 track.write(pcm, 0, pcm.size)
                 track.play()
-                val totalMs = steps.sumOf { it.durationMs }.toLong()
-                Thread.sleep(totalMs + 130L)
+                val totalMs = notes.sumOf { it.durationMs }.toLong()
+                Thread.sleep(totalMs + 140L)
                 track.stop()
                 track.release()
             } catch (_: Exception) {

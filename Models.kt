@@ -43,6 +43,23 @@ data class MsnUser(
     val textColorHex: Long = 0xFF1A2B3C
 )
 
+data class FriendRequest(
+    val fromUid: String = "",
+    val fromUsername: String = "",
+    val fromDisplayName: String = "",
+    val fromAvatarEmoji: String = "🐻",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class GlobalAlert(
+    val id: String = "",
+    val fromUid: String = "",
+    val fromDisplayName: String = "",
+    val type: String = "NUDGE",
+    val winkId: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
 data class ChatMessage(
     val id: String = "",
     val senderId: String = "",
